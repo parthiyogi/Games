@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tiffin Catch</title>
+<meta name="description" content="Tiffin Catch is a colorful arcade game. Catch falling snacks, dodge the bugs, use power-ups, clear levels and unlock new themes.">
+<script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: light; }
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #7A1F2B;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 12px;
+    font-family: "Baloo 2", system-ui, sans-serif;
+    color: #FFF6E3;
+  }
+  .stage {
+    position: relative;
+    width: min(94vw, 420px);
+    aspect-ratio: 360 / 560;
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .35);
+  }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
+  .panel {
+    position: absolute;
+    inset: 0;
+    background: rgba(43, 26, 20, .84);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .screen {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
+  }
+  h1 { margin: 0; font-size: 44px; font-weight: 800; line-height: 1; }
+  h2 { margin: 0; font-size: 30px; font-weight: 800; }
+  p { margin: 0; font-size: 18px; line-height: 1.3; }
+  .stats { opacity: .85; font-size: 16px; }
+  .list {
+    width: 100%;
+    max-height: 340px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 4px;
+  }
+  .btn {
+    font: 800 18px "Baloo 2", system-ui, sans-serif;
+    background: #F2B705;
+    color: #2B1A14;
+    border: 0;
+    border-radius: 999px;
+    padding: 11px 22px;
+    width: min(84%, 280px);
+    cursor: pointer;
+  }
+  .btn.ghost { background: transparent; color: #FFF6E3; border: 2px solid #FFF6E3; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn:focus-visible { outline: 3px solid #FFF6E3; outline-offset: 3px; }
+  .row { display: flex; gap: 10px; align-items: center; justify-content: center; }
+  .small { font: 800 15px "Baloo 2", system-ui, sans-serif; padding: 6px 14px; width: auto; }
+  .hint { margin: 0; font-size: 15px; opacity: .85; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <canvas id="c" width="360" height="560" aria-label="Tiffin Catch game. Use arrow keys or drag to catch food, avoid bugs and grab power-ups."></canvas>
+
+    <div id="panel" class="panel">
+      <section id="home" class="screen" hidden>
+        <h1>Tiffin Catch</h1>
+        <p class="stats" id="homeStats"></p>
+        <button class="btn" id="btnPlay" type="button">Play</button>
+        <button class="btn ghost" id="btnThemes" type="button">Themes &amp; levels</button>
+      </section>
+
+      <section id="themes" class="screen" hidden>
+        <h2>Choose a theme</h2>
+        <div class="list" id="themeList"></div>
+        <button class="btn ghost" id="btnThemesBack" type="button">Back</button>
+      </section>
+
+      <section id="levels" class="screen" hidden>
+        <h2 id="levelsTitle"></h2>
+        <div class="list" id="levelList"></div>
+        <button class="btn ghost" id="btnLevelsBack" type="button">Back</button>
+      </section>
+
+      <section id="result" class="screen" hidden>
+        <h2 id="resTitle"></h2>
+        <p id="resMsg"></p>
+        <button class="btn" id="resNext" type="button" hidden></button>
+        <button class="btn" id="resRetry" type="button">Try again</button>
+        <button class="btn" id="resAd" type="button" hidden>Watch an ad for an extra life</button>
+        <button class="btn ghost" id="resBack" type="button">Level select</button>
+      </section>
+    </div>
+  </div>
+  <div class="row">
+    <button class="btn ghost small" id="muteBtn" type="button">🔊 Sound on</button>
+  </div>
+  <p class="hint">← → or drag to move · 🛡️ shield · 🐢 slow-mo · ⭐ double points</p>
+
+<script>
+/* ---------- Helpers and config ---------- */
+const $ = id => document.getElementById(id);
+const W = 360, H = 560, LEVELS = 3, SAVE_KEY = 'tiffinProgressV2';
+
+const THEMES = [
+  { name: 'Tiffin Box',     icon: '🍱', bg: ['#FFE8A3', '#FFF6E3'], ground: '#7A1F2B', ink: '#2B1A14', player: '🍱', items: ['🥞', '🍩', '🥟', '🍛'], bad: '🐜' },
+  { name: 'Chai Stall',     icon: '☕', bg: ['#F7D9A8', '#FFF3DE'], ground: '#5B3A29', ink: '#2B1A14', player: '☕', items: ['🍪', '🥐', '🧁', '🍰'], bad: '🪰' },
+  { name: 'Space Snacks',   icon: '🚀', bg: ['#1B2A4A', '#3A2F6B'], ground: '#F2B705', ink: '#F4F1FF', player: '🛸', items: ['🍕', '🍔', '🍦', '🍭'], bad: '☄️' },
+  { name: 'Beach Bites',    icon: '🏖️', bg: ['#8FE3E0', '#FFF1C9'], ground: '#1E8C7E', ink: '#0E3B36', player: '🧺', items: ['🍉', '🍍', '🥥', '🍓'], bad: '🦀' },
+  { name: 'Festival Night', icon: '🪔', bg: ['#3B1E54', '#7A2E5C'], ground: '#F2B705', ink: '#FFF6E3', player: '🪔', items: ['🍬', '🥭', '🍡', '🎂'], bad: '🧨' }
+];
+
+const MUSIC = [
+  { bpm: 110, root: 220.00, scale: [0, 3, 5, 7, 10],          wave: 'square',   mel: [0, null, 2, 1, 3, null, 4, 2],   bass: [0, 0, -2, -2] },
+  { bpm: 96,  root: 261.63, scale: [0, 2, 4, 5, 7, 9, 11],    wave: 'triangle', mel: [4, null, 3, 2, 0, null, 2, null], bass: [0, 5, 3, 4] },
+  { bpm: 130, root: 146.83, scale: [0, 2, 3, 7, 8],           wave: 'sawtooth', mel: [0, 2, null, 4, 3, null, 2, 0],    bass: [0, 0, 3, 1] },
+  { bpm: 120, root: 293.66, scale: [0, 2, 4, 7, 9],           wave: 'triangle', mel: [2, 3, 4, null, 3, 2, null, 0],   bass: [0, 2, 3, 2] },
+  { bpm: 140, root: 329.63, scale: [0, 1, 4, 5, 7, 8, 11],    wave: 'square',   mel: [4, 3, null, 1, 2, null, 0, 1],   bass: [0, 4, 2, 4] }
+];
+
+const PW = {
+  shield: { e: '🛡️', label: 'Shield! Blocks one hit', dur: 8 },
+  slow:   { e: '🐢', label: 'Slow-mo!',               dur: 6 },
+  x2:     { e: '⭐', label: 'Double points!',         dur: 8 }
+};
+
+function levelCfg(t, l) {
+  return {
+    target: 80 + l * 60 + t * 30,
+    speed: 1 + l * 0.2 + t * 0.1,
+    bad: Math.min(0.4, 0.1 + l * 0.05 + t * 0.02)
+  };
+}
+
+/* ---------- Saved progress ---------- */
+function loadProgress() {
+  const p = { unlocked: [true, false, false, false, false], done: {}, best: 0, muted: false };
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (s) {
+      if (Array.isArray(s.unlocked)) p.unlocked = p.unlocked.map((v, i) => !!s.unlocked[i] || v);
+      if (s.done && typeof s.done === 'object') p.done = s.done;
+      if (typeof s.best === 'number') p.best = s.best;
+      if (typeof s.muted === 'boolean') p.muted = s.muted;
+    }
+  } catch (e) {}
+  p.unlocked[0] = true;
+  return p;
+}
+function saveProgress() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(progress)); } catch (e) {}
+}
+let progress = loadProgress();
+const keyOf = (t, l) => t + '-' + l;
+const levelDone = (t, l) => !!progress.done[keyOf(t, l)];
+const levelOpen = (t, l) => progress.unlocked[t] && (l === 0 || levelDone(t, l - 1));
+const themeDoneCount = t => [0, 1, 2].filter(l => levelDone(t, l)).length;
+
+/* ---------- Poki SDK ---------- */
+let pokiOK = false;
+let playing = false;   // tracks whether gameplayStart has been sent, so start/stop never repeat
+(function initPoki() {
+  if (!window.PokiSDK) return;
+  try {
+    PokiSDK.init()
+      .then(() => { pokiOK = true; PokiSDK.gameLoadingFinished(); })
+      .catch(() => { pokiOK = false; try { PokiSDK.gameLoadingFinished(); } catch (e) {} });
+  } catch (e) { pokiOK = false; }
+})();
+
+function setPlaying(on) {
+  if (on === playing) return;
+  playing = on;
+  if (!pokiOK) return;
+  try { on ? PokiSDK.gameplayStart() : PokiSDK.gameplayStop(); } catch (e) {}
+}
+
+// Runs a Poki ad break. Audio is suspended and music stopped while the ad plays.
+// Resolves to true when the break finished (commercial) or the reward was earned (rewarded).
+let adPlaying = false;
+function runBreak(kind) {
+  return new Promise(resolve => {
+    if (!pokiOK) { resolve(kind !== 'rewarded' ? true : false); return; }
+    adPlaying = true;
+    stopMusic();
+    if (actx) actx.suspend();
+    const onStart = () => {};
+    let p;
+    try {
+      p = kind === 'rewarded'
+        ? PokiSDK.rewardedBreak({ size: 'medium', onStart })
+        : PokiSDK.commercialBreak(onStart);
+    } catch (e) { p = Promise.resolve(false); }
+    Promise.resolve(p)
+      .then(r => r, () => false)
+      .then(r => {
+        adPlaying = false;
+        if (actx && !progress.muted) actx.resume();
+        resolve(kind === 'rewarded' ? !!r : true);
+      });
+  });
+}
+
+/* ---------- Audio (procedural, no files) ---------- */
+let actx = null;
+let musicTimer = null, nextNoteTime = 0, musicStep = 0;
+
+function ensureAudio() {
+  if (!actx) {
+    try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = null; }
+  }
+  if (actx && actx.state === 'suspended' && !adPlaying && !progress.muted) actx.resume();
+}
+
+function tone(freq, start, dur, type, vol) {
+  if (!actx) return;
+  const osc = actx.createOscillator();
+  const g = actx.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  g.gain.setValueAtTime(vol, start);
+  g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  osc.connect(g).connect(actx.destination);
+  osc.start(start);
+  osc.stop(start + dur + 0.02);
+}
+
+function sfx(kind) {
+  if (!actx || progress.muted || adPlaying) return;
+  const t0 = actx.currentTime;
+  const seq = (notes, gap, type, vol) => notes.forEach((f, i) => tone(f, t0 + i * gap, gap * 1.4, type, vol));
+  switch (kind) {
+    case 'catch': tone(880, t0, 0.08, 'sine', 0.15); tone(1320, t0 + 0.05, 0.1, 'sine', 0.12); break;
+    case 'bad':   tone(180, t0, 0.25, 'sawtooth', 0.12); break;
+    case 'block': tone(600, t0, 0.1, 'sine', 0.15); break;
+    case 'power': seq([523, 659, 784, 1047], 0.06, 'triangle', 0.14); break;
+    case 'win':   seq([523, 659, 784, 1047, 1319], 0.09, 'triangle', 0.15); break;
+    case 'lose':  seq([392, 330, 262, 196], 0.12, 'triangle', 0.14); break;
+  }
+}
+
+function musicFreq(cfg, idx, octave = 0) {
+  const len = cfg.scale.length;
+  const semis = cfg.scale[((idx % len) + len) % len] + 12 * Math.floor(idx / len) + 12 * octave;
+  return cfg.root * Math.pow(2, semis / 12);
+}
+
+function scheduleMusic() {
+  if (!actx || progress.muted || adPlaying) return;
+  const cfg = MUSIC[cur.t];
+  const stepDur = 60 / cfg.bpm / 2;
+  while (nextNoteTime < actx.currentTime + 0.12) {
+    const idx = cfg.mel[musicStep % cfg.mel.length];
+    if (idx !== null) tone(musicFreq(cfg, idx, 1), nextNoteTime, stepDur * 0.9, cfg.wave, 0.04);
+    if (musicStep % 2 === 0) {
+      const b = cfg.bass[(musicStep / 2) % cfg.bass.length];
+      tone(musicFreq(cfg, b, -1), nextNoteTime, stepDur * 1.8, 'triangle', 0.07);
+    }
+    nextNoteTime += stepDur;
+    musicStep++;
+  }
+}
+
+function startMusic() {
+  stopMusic();
+  if (!actx || progress.muted) return;
+  musicStep = 0;
+  nextNoteTime = actx.currentTime + 0.1;
+  musicTimer = setInterval(scheduleMusic, 25);
+}
+function stopMusic() {
+  if (musicTimer) clearInterval(musicTimer);
+  musicTimer = null;
+}
+
+function refreshMuteBtn() {
+  $('muteBtn').textContent = progress.muted ? '🔇 Sound off' : '🔊 Sound on';
+}
+$('muteBtn').onclick = () => {
+  progress.muted = !progress.muted;
+  saveProgress();
+  refreshMuteBtn();
+  if (progress.muted) stopMusic();
+  else { ensureAudio(); if (state === 'play') startMusic(); }
+};
+
+/* ---------- Game state ---------- */
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let state = 'menu';            // menu | ready | play | over
+let cur = { t: 0, l: 0 };
+let score = 0, lives = 3, combo = 0;
+let items = [], parts = [], pops = [];
+let effects = { shield: 0, slow: 0, x2: 0 };
+let tm = 0, spawnT = 0, last = 0;
+const player = { x: W / 2 };
+const keys = { l: false, r: false };
+
+// Level starts on "ready": the player must press or tap first. That first input
+// starts the commercial break and then gameplay, so gameplayStart never fires on load.
+function startLevel(t, l) {
+  cur = { t, l };
+  score = 0; lives = 3; combo = 0;
+  items = []; parts = []; pops = [];
+  effects = { shield: 0, slow: 0, x2: 0 };
+  tm = 0; spawnT = 0;
+  state = 'ready';
+  setPlaying(false);
+  hidePanel();
+  ensureAudio();
+}
+
+let beginning = false;
+async function beginPlay() {
+  if (state !== 'ready' || beginning) return;
+  beginning = true;
+  ensureAudio();
+  await runBreak('commercial');
+  beginning = false;
+  if (state !== 'ready') return;
+  state = 'play';
+  setPlaying(true);
+  startMusic();
+}
+
+function finish(win) {
+  const th = THEMES[cur.t];
+  const cfg = levelCfg(cur.t, cur.l);
+  state = 'over';
+  setPlaying(false);
+  stopMusic();
+  sfx(win ? 'win' : 'lose');
+  if (score > progress.best) progress.best = score;
+
+  let msg = '';
+  if (win) {
+    progress.done[keyOf(cur.t, cur.l)] = true;
+    if (cur.l === LEVELS - 1 && cur.t + 1 < THEMES.length && !progress.unlocked[cur.t + 1]) {
+      progress.unlocked[cur.t + 1] = true;
+      const nt = THEMES[cur.t + 1];
+      msg = `New theme unlocked: ${nt.icon} ${nt.name}!`;
+    }
+  }
+  saveProgress();
+
+  $('resTitle').textContent = win ? 'Level complete! 🎉' : 'Game over';
+  $('resMsg').textContent = win
+    ? `${th.name} · Level ${cur.l + 1} cleared with ${score} points. ${msg}`
+    : `Score ${score} / ${cfg.target}. ${cfg.target - score} more to go.`;
+
+  const nextBtn = $('resNext');
+  if (win) {
+    if (cur.l < LEVELS - 1) {
+      nextBtn.textContent = 'Next level';
+      nextBtn.onclick = () => startLevel(cur.t, cur.l + 1);
+    } else if (cur.t + 1 < THEMES.length) {
+      nextBtn.textContent = 'Play ' + THEMES[cur.t + 1].name;
+      nextBtn.onclick = () => startLevel(cur.t + 1, 0);
+    } else {
+      nextBtn.textContent = 'All themes cleared! Play again';
+      nextBtn.onclick = () => startLevel(cur.t, cur.l);
+    }
+    nextBtn.hidden = false;
+  } else {
+    nextBtn.hidden = true;
+  }
+  $('resRetry').hidden = win;
+  $('resAd').hidden = win || !pokiOK;
+  showPanel('result');
+
+  // Game over / level end is a natural break: offer a commercial break, then enable buttons.
+  setResultDisabled(true);
+  runBreak('commercial').then(() => setResultDisabled(false));
+}
+
+function setResultDisabled(v) {
+  for (const id of ['resNext', 'resRetry', 'resAd', 'resBack']) $(id).disabled = v;
+}
+
+function spawn(cfg) {
+  const th = THEMES[cur.t];
+  const base = { x: 24 + Math.random() * (W - 48), y: -20, v: (90 + tm * 4 + Math.random() * 40) * cfg.speed };
+  const r = Math.random();
+  if (r < 0.05) {
+    const pw = ['shield', 'slow', 'x2'][Math.floor(Math.random() * 3)];
+    items.push({ ...base, kind: 'power', pw, e: PW[pw].e, p: 0 });
+    return;
+  }
+  const bad = Math.random() < cfg.bad;
+  items.push({
+    ...base,
+    kind: bad ? 'bad' : 'good',
+    e: bad ? th.bad : th.items[Math.floor(Math.random() * th.items.length)],
+    p: bad ? 0 : [10, 15, 20, 25][Math.floor(Math.random() * 4)]
+  });
+}
+
+function burst(x, y, col, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = 80 + Math.random() * 120;
+    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 120, life: .6, col });
+  }
+}
+function addPop(txt, x, y, col) { pops.push({ txt, x, y, life: .9, col }); }
+
+function update(dt) {
+  const cfg = levelCfg(cur.t, cur.l);
+  tm += dt;
+
+  for (const k of Object.keys(effects)) effects[k] = Math.max(0, effects[k] - dt);
+
+  spawnT -= dt;
+  if (spawnT <= 0) {
+    spawn(cfg);
+    spawnT = Math.max(0.35, 1.1 - tm * 0.01) / cfg.speed * (0.7 + Math.random() * 0.6);
+  }
+
+  const sp = 300;
+  if (keys.l) player.x -= sp * dt;
+  if (keys.r) player.x += sp * dt;
+  player.x = Math.max(40, Math.min(W - 40, player.x));
+
+  const fall = effects.slow > 0 ? 0.5 : 1;
+  for (const it of items) it.y += it.v * dt * fall;
+
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.y > H - 78 && Math.abs(it.x - player.x) < 36) {
+      items.splice(i, 1);
+      if (it.kind === 'power') {
+        effects[it.pw] = PW[it.pw].dur;
+        addPop(PW[it.pw].label, it.x, H - 100, '#1E8C7E');
+        burst(it.x, H - 80, '#7BDFF2', 12);
+        sfx('power');
+      } else if (it.kind === 'bad') {
+        if (effects.shield > 0) {
+          effects.shield = 0;
+          burst(it.x, H - 80, '#7BDFF2', 14);
+          addPop('Blocked!', it.x, H - 100, '#1E8C7E');
+          sfx('block');
+        } else {
+          lives--;
+          combo = 0;
+          burst(it.x, H - 80, '#E0523F', 14);
+          addPop('Ouch!', it.x, H - 100, '#E0523F');
+          sfx('bad');
+          if (lives <= 0) { finish(false); return; }
+        }
+      } else {
+        combo++;
+        const mult = Math.min(5, 1 + Math.floor(combo / 5)) * (effects.x2 > 0 ? 2 : 1);
+        const pts = it.p * mult;
+        score += pts;
+        burst(it.x, H - 80, '#F2B705', 10);
+        addPop('+' + pts + (mult > 1 ? '  x' + mult : ''), it.x, H - 100, '#1E8C7E');
+        sfx('catch');
+        if (score >= cfg.target) { finish(true); return; }
+      }
+    } else if (it.y > H + 20) {
+      items.splice(i, 1);
+      if (it.kind === 'good') combo = 0;
+    }
+  }
+
+  for (const p of parts) {
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 400 * dt; p.life -= dt;
+  }
+  parts = parts.filter(p => p.life > 0);
+  for (const p of pops) { p.y -= 40 * dt; p.life -= dt; }
+  pops = pops.filter(p => p.life > 0);
+}
+
+function draw() {
+  const th = THEMES[cur.t];
+  const cfg = levelCfg(cur.t, cur.l);
+
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, th.bg[0]);
+  g.addColorStop(1, th.bg[1]);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = th.ground;
+  ctx.fillRect(0, H - 6, W, 6);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '30px serif';
+  for (const it of items) ctx.fillText(it.e, it.x, it.y);
+
+  ctx.font = '56px serif';
+  ctx.fillText(th.player, player.x, H - 42);
+
+  if (effects.shield > 0) {
+    ctx.strokeStyle = '#7BDFF2';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(player.x, H - 42, 38, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  for (const p of parts) {
+    ctx.globalAlpha = Math.max(0, p.life / .6);
+    ctx.fillStyle = p.col;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill();
+  }
+  for (const p of pops) {
+    ctx.globalAlpha = Math.max(0, p.life / .9);
+    ctx.fillStyle = p.col;
+    ctx.font = '800 20px "Baloo 2", sans-serif';
+    ctx.fillText(p.txt, p.x, p.y);
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.fillStyle = th.ink;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = '800 20px "Baloo 2", sans-serif';
+  ctx.fillText(`${th.icon} ${th.name} · Lv ${cur.l + 1}`, 12, 26);
+  ctx.fillText(`Score ${score} / ${cfg.target}`, 12, 52);
+  ctx.textAlign = 'right';
+  ctx.font = '20px serif';
+  ctx.fillText('❤️'.repeat(Math.max(0, lives)), W - 12, 52);
+
+  ctx.textAlign = 'left';
+  ctx.font = '800 20px "Baloo 2", sans-serif';
+  let y = 78;
+  if (combo >= 5) {
+    ctx.fillStyle = '#1E8C7E';
+    ctx.fillText('Combo ' + combo + '!', 12, y);
+    y += 26;
+  }
+  const active = [];
+  for (const k of ['shield', 'slow', 'x2']) {
+    if (effects[k] > 0) active.push(`${PW[k].e} ${Math.ceil(effects[k])}s`);
+  }
+  if (active.length) {
+    ctx.fillStyle = th.ink;
+    ctx.fillText(active.join('   '), 12, y);
+  }
+
+  if (state === 'ready') {
+    ctx.fillStyle = 'rgba(43, 26, 20, .6)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FFF6E3';
+    ctx.font = '800 26px "Baloo 2", sans-serif';
+    ctx.fillText('Tap or press a key to start', W / 2, H / 2);
+    ctx.font = '500 18px "Baloo 2", sans-serif';
+    ctx.fillText(`Goal: ${cfg.target} points`, W / 2, H / 2 + 34);
+  }
+}
+
+function loop(ts) {
+  const dt = Math.min(0.033, (ts - last) / 1000 || 0);
+  last = ts;
+  if (state === 'play' && !adPlaying) update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ---------- Panels ---------- */
+function showPanel(id) {
+  $('panel').hidden = false;
+  for (const s of ['home', 'themes', 'levels', 'result']) $(s).hidden = s !== id;
+}
+function hidePanel() { $('panel').hidden = true; }
+
+function renderHome() {
+  const cleared = Object.keys(progress.done).length;
+  const unlocked = progress.unlocked.filter(Boolean).length;
+  $('homeStats').textContent = `Themes unlocked ${unlocked}/${THEMES.length} · Levels cleared ${cleared}/${THEMES.length * LEVELS} · Best ${progress.best}`;
+}
+
+function renderThemes() {
+  const list = $('themeList');
+  list.innerHTML = '';
+  THEMES.forEach((th, t) => {
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    btn.type = 'button';
+    const open = progress.unlocked[t];
+    btn.textContent = open
+      ? `${th.icon} ${th.name} · ${themeDoneCount(t)}/${LEVELS}`
+      : `🔒 ${th.name}`;
+    btn.disabled = !open;
+    btn.onclick = () => { renderLevels(t); showPanel('levels'); };
+    list.appendChild(btn);
+  });
+}
+
+function renderLevels(t) {
+  const th = THEMES[t];
+  $('levelsTitle').textContent = `${th.icon} ${th.name}`;
+  const list = $('levelList');
+  list.innerHTML = '';
+  for (let l = 0; l < LEVELS; l++) {
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    btn.type = 'button';
+    const open = levelOpen(t, l);
+    const status = levelDone(t, l) ? ' ✅' : (open ? '' : ' 🔒');
+    btn.textContent = `Level ${l + 1} · Goal ${levelCfg(t, l).target}${status}`;
+    btn.disabled = !open;
+    btn.onclick = () => startLevel(t, l);
+    list.appendChild(btn);
+  }
+}
+
+$('btnPlay').onclick = () => {
+  for (let t = 0; t < THEMES.length; t++) {
+    for (let l = 0; l < LEVELS; l++) {
+      if (levelOpen(t, l) && !levelDone(t, l)) { startLevel(t, l); return; }
+    }
+  }
+  renderThemes(); showPanel('themes');
+};
+$('btnThemes').onclick = () => { renderThemes(); showPanel('themes'); };
+$('btnThemesBack').onclick = () => { renderHome(); showPanel('home'); };
+$('btnLevelsBack').onclick = () => { renderThemes(); showPanel('themes'); };
+$('resRetry').onclick = () => startLevel(cur.t, cur.l);
+$('resBack').onclick = () => { renderLevels(cur.t); showPanel('levels'); };
+$('resAd').onclick = async () => {
+  // The button text already tells the player an ad will play.
+  setResultDisabled(true);
+  const rewarded = await runBreak('rewarded');
+  setResultDisabled(false);
+  if (rewarded) {
+    lives = 1; combo = 0; items = [];
+    effects = { shield: 0, slow: 0, x2: 0 };
+    state = 'play';
+    hidePanel();
+    setPlaying(true);
+    startMusic();
+  }
+};
+
+/* ---------- Input ---------- */
+const GAME_KEYS = ['ArrowLeft', 'ArrowRight', 'a', 'd', ' ', 'Enter'];
+
+addEventListener('pointerdown', ensureAudio);
+addEventListener('keydown', e => {
+  ensureAudio();
+  if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();   // stop page scroll
+  if (state === 'ready' && GAME_KEYS.includes(e.key)) { beginPlay(); return; }
+  if (e.key === 'ArrowLeft' || e.key === 'a') keys.l = true;
+  if (e.key === 'ArrowRight' || e.key === 'd') keys.r = true;
+});
+addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a') keys.l = false;
+  if (e.key === 'ArrowRight' || e.key === 'd') keys.r = false;
+});
+
+function toLogical(clientX) {
+  const r = canvas.getBoundingClientRect();
+  return (clientX - r.left) * W / r.width;
+}
+let dragging = false;
+canvas.addEventListener('pointerdown', e => {
+  if (state === 'ready') { beginPlay(); return; }
+  if (state !== 'play') return;
+  dragging = true;
+  player.x = toLogical(e.clientX);
+});
+canvas.addEventListener('pointermove', e => {
+  if (dragging && state === 'play') player.x = toLogical(e.clientX);
+});
+addEventListener('pointerup', () => { dragging = false; });
+
+/* ---------- Start ---------- */
+refreshMuteBtn();
+renderHome();
+showPanel('home');
+</script>
+</body>
+</html>
